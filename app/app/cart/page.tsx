@@ -1,0 +1,247 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCart } from "@/components/CartProvider";
+import { DELIVERY_FEE_CENTS, MARKUP_PERCENT, formatPrice } from "@/lib/stripe";
+import { isSupabaseConfigured } from "@/lib/supabase-client";
+
+/**
+ * Cart page. The cart lives in localStorage (see CartProvider).
+ * At checkout it splits into one delivery leg per place, each with
+ * its own delivery fee — the split is shown here before you pay.
+ */
+export default function CartPage() {
+  const { lines, totals, setQuantity, removeLine, clear } = useCart();
+  const router = useRouter();
+  const [address, setAddress] = useState({
+    name: "",
+    line1: "",
+    line2: "",
+    city: "Columbia Falls",
+    state: "MT",
+    postal_code: "",
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const configured = isSupabaseConfigured();
+
+  async function checkout() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/stripe/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items: lines.map((l) => ({
+            menu_item_id: l.menu_item_id,
+            quantity: l.quantity,
+          })),
+          delivery_address: address,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Couldn't start checkout.");
+        return;
+      }
+      clear();
+      router.push(data.url);
+    } catch {
+      setError("Couldn't start checkout. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (lines.length === 0) {
+    return (
+      <section className="section white">
+        <div className="wrap">
+          <h2>Your cart is empty.</h2>
+          <p className="muted">
+            Browse local places and add something to get started.
+          </p>
+          <Link className="btn" href="/browse">
+            Browse places →
+          </Link>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="section white">
+      <div className="wrap">
+        <h2>Your cart</h2>
+        <p className="muted">
+          One order can cover several places — each place is its own
+          delivery leg with its own ${formatPrice(DELIVERY_FEE_CENTS).slice(1)}{" "}
+          delivery fee.
+        </p>
+
+        <div className="detail">
+          <div>
+            {totals.legs.map((leg) => (
+              <div key={leg.partner_id} className="card" style={{ marginBottom: 16 }}>
+                <h3 style={{ marginBottom: 4 }}>
+                  <Link href={`/places/${leg.partner_id}`}>{leg.partner_name}</Link>
+                </h3>
+                <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
+                  Delivery leg · fee {formatPrice(leg.fee_cents)} (goes to
+                  your courier)
+                </p>
+                {leg.lines.map((line) => (
+                  <div key={line.menu_item_id} className="menu-row">
+                    <div>
+                      <h4>{line.name}</h4>
+                      <p>{formatPrice(line.price_cents)} each</p>
+                    </div>
+                    <div className="row-actions" style={{ alignItems: "center" }}>
+                      <button
+                        className="btn ghost small"
+                        type="button"
+                        onClick={() =>
+                          setQuantity(line.menu_item_id, line.quantity - 1)
+                        }
+                      >
+                        −
+                      </button>
+                      <strong>{line.quantity}</strong>
+                      <button
+                        className="btn ghost small"
+                        type="button"
+                        onClick={() =>
+                          setQuantity(line.menu_item_id, line.quantity + 1)
+                        }
+                      >
+                        +
+                      </button>
+                      <span style={{ minWidth: 64, textAlign: "right", fontWeight: 800 }}>
+                        {formatPrice(line.price_cents * line.quantity)}
+                      </span>
+                      <button
+                        className="btn danger small"
+                        type="button"
+                        onClick={() => removeLine(line.menu_item_id)}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                <p style={{ fontSize: 13, marginBottom: 0 }}>
+                  {leg.partner_name} subtotal (menu prices):{" "}
+                  <strong>{formatPrice(leg.subtotal_cents)}</strong>
+                </p>
+              </div>
+            ))}
+            <button className="btn ghost small" type="button" onClick={clear}>
+              Clear cart
+            </button>
+          </div>
+
+          <div className="card">
+            <h3>Order summary</h3>
+            <div className="totals">
+              <div className="row">
+                <span>Items subtotal (menu prices)</span>
+                <span>{formatPrice(totals.subtotal_cents)}</span>
+              </div>
+              <div className="row">
+                <span>Markup ({MARKUP_PERCENT}%)</span>
+                <span>{formatPrice(totals.markup_cents)}</span>
+              </div>
+              <div className="row">
+                <span>
+                  Delivery ({totals.legs.length}{" "}
+                  {totals.legs.length === 1 ? "leg" : "legs"} ×{" "}
+                  {formatPrice(DELIVERY_FEE_CENTS)})
+                </span>
+                <span>{formatPrice(totals.delivery_fees_cents)}</span>
+              </div>
+              <div className="row total">
+                <span>Total</span>
+                <span>{formatPrice(totals.total_cents)}</span>
+              </div>
+            </div>
+            <p className="muted" style={{ fontSize: 12 }}>
+              The markup is what the platform keeps. Each place gets its
+              full menu price; each courier gets the full delivery fee.
+            </p>
+
+            <h3 style={{ marginTop: 20 }}>Delivery address</h3>
+            <div className="form">
+              <label>
+                Name
+                <input
+                  value={address.name}
+                  onChange={(e) => setAddress({ ...address, name: e.target.value })}
+                  required
+                />
+              </label>
+              <label>
+                Street address
+                <input
+                  value={address.line1}
+                  onChange={(e) => setAddress({ ...address, line1: e.target.value })}
+                  required
+                />
+              </label>
+              <label>
+                Apt / suite (optional)
+                <input
+                  value={address.line2}
+                  onChange={(e) => setAddress({ ...address, line2: e.target.value })}
+                />
+              </label>
+              <label>
+                City
+                <input
+                  value={address.city}
+                  onChange={(e) => setAddress({ ...address, city: e.target.value })}
+                  required
+                />
+              </label>
+              <label>
+                ZIP
+                <input
+                  value={address.postal_code}
+                  onChange={(e) => setAddress({ ...address, postal_code: e.target.value })}
+                  required
+                />
+              </label>
+            </div>
+
+            {error && <p className="form-error">{error}</p>}
+            <button
+              className="btn"
+              type="button"
+              style={{ width: "100%", marginTop: 16 }}
+              onClick={checkout}
+              disabled={
+                busy ||
+                !address.name.trim() ||
+                !address.line1.trim() ||
+                !address.postal_code.trim()
+              }
+            >
+              {busy
+                ? "Starting checkout…"
+                : `Pay ${formatPrice(totals.total_cents)} with card`}
+            </button>
+            {!configured && (
+              <p className="form-error" style={{ marginTop: 12 }}>
+                Demo mode: checkout needs Supabase + Stripe connected
+                (see SETUP.md).
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

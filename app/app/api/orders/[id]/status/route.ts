@@ -1,0 +1,117 @@
+import { NextResponse } from "next/server";
+import {
+  getCurrentUser,
+  getServiceSupabase,
+  isSupabaseConfigured,
+} from "@/lib/supabase-server";
+import type { OrderStatus } from "@/lib/types";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * POST /api/orders/[id]/status — partner moves their order along:
+ * placed → accepted → preparing → ready, or placed → cancelled
+ * (decline). Only the owner of a place in the order may do this.
+ *
+ * The order status is the customer-facing timeline; legs move
+ * separately (courier claims, picks up, delivers). When the last
+ * leg is delivered the leg route marks the order delivered.
+ */
+const PARTNER_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
+  pending: [],
+  placed: ["accepted", "cancelled"],
+  accepted: ["preparing", "cancelled"],
+  preparing: ["ready", "cancelled"],
+  ready: [],
+  picked_up: [],
+  delivered: [],
+  cancelled: [],
+};
+
+export async function POST(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { id } = await params;
+  if (!isSupabaseConfigured()) {
+    return NextResponse.json(
+      { error: "Supabase isn't connected yet." },
+      { status: 503 }
+    );
+  }
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json({ error: "Sign in first." }, { status: 401 });
+  }
+  let body: { status?: string };
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+  }
+  const next = body.status as OrderStatus;
+  if (
+    next !== "accepted" &&
+    next !== "preparing" &&
+    next !== "ready" &&
+    next !== "cancelled"
+  ) {
+    return NextResponse.json(
+      { error: "That status change isn't allowed here." },
+      { status: 400 }
+    );
+  }
+  const service = getServiceSupabase();
+  if (!service) {
+    return NextResponse.json(
+      { error: "Supabase isn't configured." },
+      { status: 503 }
+    );
+  }
+
+  // The order must include a place this user owns.
+  const { data: order } = await service
+    .from("orders")
+    .select("id, status, order_items(partner_id, partner:partners(owner_id))")
+    .eq("id", id)
+    .single();
+  if (!order) {
+    return NextResponse.json({ error: "Order not found." }, { status: 404 });
+  }
+  const orderRow = order as unknown as {
+    id: string;
+    status: OrderStatus;
+    order_items: { partner: { owner_id: string } | null }[];
+  };
+  const ownsPlace = orderRow.order_items.some(
+    (item) => item.partner?.owner_id === user.id
+  );
+  if (!ownsPlace) {
+    return NextResponse.json(
+      { error: "This order isn't for your place." },
+      { status: 403 }
+    );
+  }
+  const allowed = PARTNER_TRANSITIONS[orderRow.status] ?? [];
+  if (!allowed.includes(next)) {
+    return NextResponse.json(
+      {
+        error: `Can't move an order from "${orderRow.status}" to "${next}".`,
+      },
+      { status: 400 }
+    );
+  }
+
+  const { error } = await service
+    .from("orders")
+    .update({ status: next })
+    .eq("id", id)
+    .eq("status", orderRow.status);
+  if (error) {
+    return NextResponse.json(
+      { error: error.message ?? "Couldn't update the order." },
+      { status: 500 }
+    );
+  }
+  return NextResponse.json({ ok: true, status: next });
+}

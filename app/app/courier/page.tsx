@@ -1,0 +1,262 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import {
+  getCurrentUser,
+  getServiceSupabase,
+  isSupabaseConfigured,
+} from "@/lib/supabase-server";
+import {
+  LEG_STATUS_LABELS,
+  ORDER_STATUS_LABELS,
+  PAYOUT_STATUS_LABELS,
+  type DeliveryLeg,
+  type Order,
+  type Payout,
+} from "@/lib/types";
+import { formatPrice } from "@/lib/stripe";
+import CourierLegActions from "@/components/CourierLegActions";
+import BecomeCourierButton from "@/components/BecomeCourierButton";
+import OnboardingButton from "@/components/OnboardingButton";
+import PayoutReleaseButton from "@/components/PayoutReleaseButton";
+
+export const dynamic = "force-dynamic";
+
+/**
+ * Courier dashboard — available (unclaimed) delivery legs to claim,
+ * your active deliveries, and your payouts (full delivery fee per leg).
+ */
+export default async function CourierPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ onboarding?: string }>;
+}) {
+  const { onboarding } = await searchParams;
+  if (!isSupabaseConfigured()) {
+    return (
+      <section className="section white">
+        <div className="wrap">
+          <h2>Deliver for OnIt Express</h2>
+          <p className="muted">
+            Courier work needs Supabase connected (see SETUP.md). Here&apos;s
+            the deal: claim delivery legs near you, pick up, drop off, and
+            earn the full $4.99 delivery fee on every leg. One courier per
+            leg in Phase 1 — a multi-stop option (one courier, several
+            places) is planned for later.
+          </p>
+          <Link className="btn" href="/browse">
+            See example places →
+          </Link>
+        </div>
+      </section>
+    );
+  }
+  const user = await getCurrentUser();
+  if (!user) redirect("/auth/sign-up?role=courier");
+
+  const service = getServiceSupabase();
+  const { data: profile } = await service!
+    .from("profiles")
+    .select("role, stripe_onboarding_complete")
+    .eq("id", user.id)
+    .single();
+  const profileRow = profile as {
+    role?: string;
+    stripe_onboarding_complete?: boolean;
+  } | null;
+  const isCourier = profileRow?.role === "courier";
+  const payoutsReady = Boolean(profileRow?.stripe_onboarding_complete);
+
+  // Available legs: pending, and the order is paid (placed or later).
+  const { data: availableLegs } = await service!
+    .from("delivery_legs")
+    .select("*, partner:partners(*), order:orders(*)")
+    .eq("status", "pending")
+    .order("created_at", { ascending: true })
+    .limit(20);
+  const available = (
+    (availableLegs as unknown as (DeliveryLeg & { order: Order })[] | null) ?? []
+  ).filter((leg) =>
+    ["placed", "accepted", "preparing", "ready"].includes(leg.order?.status)
+  );
+
+  // My active deliveries.
+  const { data: myLegs } = await service!
+    .from("delivery_legs")
+    .select("*, partner:partners(*), order:orders(*)")
+    .eq("courier_id", user.id)
+    .in("status", ["assigned", "picked_up"])
+    .order("created_at", { ascending: true });
+  const mine = (myLegs as unknown as (DeliveryLeg & { order: Order })[] | null) ?? [];
+
+  // My payouts (courier = full delivery fee per delivered leg).
+  const { data: payouts } = await service!
+    .from("payouts")
+    .select("*")
+    .eq("recipient_id", user.id)
+    .eq("role", "courier")
+    .order("created_at", { ascending: false });
+  const myPayouts = (payouts as unknown as Payout[] | null) ?? [];
+  const owedCents = myPayouts
+    .filter((p) => p.status === "owed")
+    .reduce((sum, p) => sum + p.amount_cents, 0);
+
+  return (
+    <section className="section white">
+      <div className="wrap">
+        <h2>Courier dashboard</h2>
+        {onboarding === "complete" && (
+          <p className="form-ok">Payouts are set up — you&apos;re ready to get paid.</p>
+        )}
+        {onboarding === "incomplete" && (
+          <p className="form-error">
+            Onboarding isn&apos;t finished yet — resume it below to finish setting up payouts.
+          </p>
+        )}
+        {onboarding === "error" && (
+          <p className="form-error">Something went wrong with payouts onboarding. Try again.</p>
+        )}
+
+        {!isCourier ? (
+          <div className="card" style={{ maxWidth: 560 }}>
+            <h3>Become a courier</h3>
+            <p className="muted">
+              Claim delivery legs near you, pick up from the place, drop
+              off at the customer, and earn the full $4.99 delivery fee
+              on every leg. You&apos;ll need to set up payouts (Stripe
+              Connect) so the money can reach your bank account.
+            </p>
+            <BecomeCourierButton />
+          </div>
+        ) : (
+          <>
+            <div className="detail" style={{ marginTop: 16 }}>
+              <div>
+                <h3>Available deliveries</h3>
+                {available.length === 0 ? (
+                  <div className="card">
+                    <p className="muted">
+                      No deliveries waiting right now. New legs show up
+                      here as soon as a paid order is ready for pickup.
+                    </p>
+                  </div>
+                ) : (
+                  <div style={{ display: "grid", gap: 12 }}>
+                    {available.map((leg) => (
+                      <article key={leg.id} className="card">
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            gap: 12,
+                            flexWrap: "wrap",
+                          }}
+                        >
+                          <div>
+                            <strong>{leg.partner?.name ?? "A place"}</strong>
+                            <div className="muted" style={{ fontSize: 13 }}>
+                              {leg.partner?.address ?? ""}
+                              {leg.partner?.city ? `, ${leg.partner.city}` : ""}
+                              {" · "}
+                              Order #{leg.order_id.slice(0, 8)} ·{" "}
+                              {leg.order
+                                ? ORDER_STATUS_LABELS[leg.order.status]
+                                : ""}
+                            </div>
+                            <div style={{ marginTop: 6 }}>
+                              <span className="pill">
+                                Earn {formatPrice(leg.fee_cents)}
+                              </span>{" "}
+                              <span className="pill muted">
+                                {LEG_STATUS_LABELS[leg.status]}
+                              </span>
+                            </div>
+                          </div>
+                          <CourierLegActions legId={leg.id} status={leg.status} />
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+
+                <h3 style={{ marginTop: 24 }}>My active deliveries</h3>
+                {mine.length === 0 ? (
+                  <p className="muted">You haven&apos;t claimed a delivery yet.</p>
+                ) : (
+                  <div style={{ display: "grid", gap: 12 }}>
+                    {mine.map((leg) => (
+                      <article key={leg.id} className="card">
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            gap: 12,
+                            flexWrap: "wrap",
+                          }}
+                        >
+                          <div>
+                            <strong>{leg.partner?.name ?? "A place"}</strong>
+                            <div className="muted" style={{ fontSize: 13 }}>
+                              Order #{leg.order_id.slice(0, 8)} ·{" "}
+                              {leg.order?.delivery_address?.line1 ?? ""}{" "}
+                              {leg.order?.delivery_address?.city ?? ""}
+                            </div>
+                            <div style={{ marginTop: 6 }}>
+                              <span className="pill">
+                                {LEG_STATUS_LABELS[leg.status]}
+                              </span>{" "}
+                              <span className="pill">
+                                Earn {formatPrice(leg.fee_cents)}
+                              </span>
+                            </div>
+                          </div>
+                          <CourierLegActions legId={leg.id} status={leg.status} />
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <div className="card">
+                  <h3>Payouts</h3>
+                  <p>
+                    Owed to you: <strong>{formatPrice(owedCents)}</strong>
+                  </p>
+                  <p className="muted" style={{ fontSize: 13 }}>
+                    You keep the full delivery fee on every leg you
+                    deliver. Payouts are recorded when you mark a delivery
+                    delivered.
+                  </p>
+                  {payoutsReady ? (
+                    <p className="form-ok">✓ Stripe payouts are set up.</p>
+                  ) : (
+                    <OnboardingButton label="Set up payouts" />
+                  )}
+                  {myPayouts.length > 0 && (
+                    <div style={{ marginTop: 12 }}>
+                      {myPayouts.slice(0, 10).map((payout) => (
+                        <div key={payout.id} className="menu-row">
+                          <div>
+                            <strong>{formatPrice(payout.amount_cents)}</strong>
+                            <p>
+                              {PAYOUT_STATUS_LABELS[payout.status]} ·{" "}
+                              {new Date(payout.created_at).toLocaleDateString()}
+                            </p>
+                          </div>
+                          {payout.status === "owed" && payoutsReady && (
+                            <PayoutReleaseButton payoutId={payout.id} />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
