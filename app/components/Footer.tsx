@@ -15,7 +15,9 @@ export default function Footer() {
           <Link href="/browse">Browse</Link> ·{" "}
           <Link href="/partner/onboard">List your place</Link> ·{" "}
           <Link href="/courier">Become a courier</Link> ·{" "}
-          <Link href="/orders">My orders</Link>
+          <Link href="/orders">My orders</Link> ·{" "}
+          <Link href="/terms">Terms of Service</Link> ·{" "}
+          <Link href="/privacy">Privacy Policy</Link>
           <p>© {year} OnIt Express · A sister app to ONIT Market</p>
           <p>
             Partners get the full menu price. Couriers get the full
