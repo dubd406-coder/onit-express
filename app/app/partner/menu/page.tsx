@@ -50,7 +50,7 @@ export default async function PartnerMenuPage() {
         </p>
         <h2>Menu — {partner.name}</h2>
         <p className="muted" style={{ maxWidth: 640 }}>
-          Prices are the menu prices customers see. An 11% markup and the
+          Prices are the menu prices customers see. A service fee and the
           delivery fee are added at checkout — you keep the full menu
           price on every order.
         </p>

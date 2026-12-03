@@ -133,7 +133,7 @@ export default async function OrderDetailPage({
                 <span>{formatPrice(order.subtotal_cents)}</span>
               </div>
               <div className="row">
-                <span>Markup (11%)</span>
+                <span>Service fee</span>
                 <span>{formatPrice(order.markup_cents)}</span>
               </div>
               <div className="row">

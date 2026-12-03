@@ -89,7 +89,7 @@ export default async function PlacePage({
           <div className="card">
             <h3>Menu</h3>
             <p className="muted" style={{ fontSize: 13 }}>
-              Prices are the menu prices. An 11% markup and a $4.99
+              Prices are the menu prices. A service fee and a $4.99
               delivery fee per place are added at checkout.
             </p>
             {available.length === 0 ? (

@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/components/CartProvider";
-import { DELIVERY_FEE_CENTS, MARKUP_PERCENT, formatPrice } from "@/lib/stripe";
+import { DELIVERY_FEE_CENTS, formatPrice } from "@/lib/stripe";
 import { isSupabaseConfigured } from "@/lib/supabase-client";
 
 /**
@@ -152,7 +152,7 @@ export default function CartPage() {
                 <span>{formatPrice(totals.subtotal_cents)}</span>
               </div>
               <div className="row">
-                <span>Markup ({MARKUP_PERCENT}%)</span>
+                <span>Service fee</span>
                 <span>{formatPrice(totals.markup_cents)}</span>
               </div>
               <div className="row">
@@ -169,7 +169,7 @@ export default function CartPage() {
               </div>
             </div>
             <p className="muted" style={{ fontSize: 12 }}>
-              The markup is what the platform keeps. Each place gets its
+              Each place gets its
               full menu price; each courier gets the full delivery fee.
             </p>
 

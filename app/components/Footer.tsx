@@ -21,7 +21,7 @@ export default function Footer() {
           <p>© {year} OnIt Express · A sister app to ONIT Market</p>
           <p>
             Partners get the full menu price. Couriers get the full
-            delivery fee. The platform keeps an 11% markup.
+            delivery fee. The platform keeps a service fee.
           </p>
         </div>
       </div>

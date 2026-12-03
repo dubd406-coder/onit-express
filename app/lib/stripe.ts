@@ -34,14 +34,15 @@ export function getStripe(): Stripe | null {
 
 /**
  * THE platform markup, in percent of the items subtotal (menu prices).
- * Change MARKUP_PERCENT in .env.local (or Vercel env vars) to change
- * it — no code changes needed. Default: 11%.
- * The platform keeps the markup; partners get the full menu price.
+ * Set MARKUP_PERCENT in .env.local (or Vercel env vars).
+ * There is no default in the code — the value must be configured.
  */
 export const MARKUP_PERCENT: number = (() => {
   const raw = Number(process.env.MARKUP_PERCENT);
   if (Number.isFinite(raw) && raw >= 0 && raw <= 100) return raw;
-  return 11;
+  throw new Error(
+    "MARKUP_PERCENT is not set. Set it in .env.local or in the Vercel env vars.",
+  );
 })();
 
 /**

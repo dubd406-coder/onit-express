@@ -8,11 +8,11 @@ order, and a local courier delivers.
 
 ## The deal
 
-- Customer pays: **menu price + 11% markup + $4.99 delivery fee per
+- Customer pays: **menu price + service fee + $4.99 delivery fee per
   place** in the order.
 - The **partner keeps the full menu price**.
 - The **courier keeps the full delivery fee**.
-- The **platform keeps the 11% markup** — that's all.
+- The **platform keeps the service fee** — that's all.
 - An order with items from several places splits into one delivery leg
   per place, each with its own delivery fee. (A multi-stop option — one
   courier, several places — is planned for later; the data model already

@@ -33,12 +33,11 @@ export default function TermsPage() {
           <div>
             <h3>How pricing works</h3>
             <p>
-              Every item costs the partner&apos;s menu price plus an
-              11% markup. On top of that, there is a $4.99 delivery
+              Every item costs the partner&apos;s menu price plus a
+              service fee. On top of that, there is a $4.99 delivery
               fee for each delivery leg — one leg per place in your
               order. The partner keeps the full menu price. The
-              courier keeps the full delivery fee. The 11% markup is
-              all the platform keeps. The total shown at checkout is
+              courier keeps the full delivery fee. The total shown at checkout is
               the total you pay — Montana has no sales tax, so no
               sales tax is added.
             </p>

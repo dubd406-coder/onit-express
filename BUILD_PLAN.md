@@ -4,7 +4,7 @@
 A NEW, separate delivery app (not ONIT Market): local restaurants and
 stores that do NOT offer their own delivery list their menus/catalogs;
 customers order; a local courier delivers. The app charges menu price +
-an 11% markup + a $4.99 delivery fee per delivery leg. The partner gets
+a service fee + a $4.99 delivery fee per delivery leg. The partner gets
 the full menu price, the courier gets the full delivery fee, the
 platform keeps the markup.
 

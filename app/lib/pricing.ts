@@ -5,7 +5,7 @@ import type { CartLine } from "./types";
  * Order pricing — the whole business model in one place.
  *
  *   subtotal      = sum of menu prices (what the partner is owed)
- *   markup        = MARKUP_PERCENT of subtotal (what the platform keeps)
+ *   markup        = MARKUP_PERCENT of subtotal
  *   delivery fees = DELIVERY_FEE_CENTS per delivery leg — one leg per
  *                   place in the order (what the courier is owed)
  *   total         = subtotal + markup + delivery fees

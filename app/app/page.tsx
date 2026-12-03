@@ -54,7 +54,7 @@ export default async function Home() {
               </Link>
             </div>
             <p style={{ fontSize: 13 }}>
-              Menu price + 11% markup · $4.99 delivery per place · Partners
+              Menu price + service fee · $4.99 delivery per place · Partners
               keep the full menu price
             </p>
           </div>
@@ -91,7 +91,7 @@ export default async function Home() {
                 <strong>Fair split</strong>
                 <small>Partners get menu price · couriers get the fee</small>
               </div>
-              <span className="pill">11%</span>
+              <span className="pill">FAIR</span>
             </div>
           </div>
         </div>
@@ -204,8 +204,7 @@ export default async function Home() {
               <h3>Payments</h3>
               <p>
                 Customers pay by card at checkout. Partners and couriers
-                get paid through Stripe Connect — {formatPrice(0).slice(0, 1)}11%
-                markup is all the platform keeps.
+                get paid through Stripe Connect.
               </p>
             </div>
           </div>

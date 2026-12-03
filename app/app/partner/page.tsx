@@ -163,8 +163,7 @@ export default async function PartnerDashboardPage({
                 Owed to you: <strong>{formatPrice(owedCents)}</strong>
               </p>
               <p className="muted" style={{ fontSize: 13 }}>
-                You keep the full menu price on every order. The 11%
-                markup stays with the platform; the delivery fee goes to
+                You keep the full menu price on every order. The delivery fee goes to
                 the courier. Payouts are recorded when a delivery is
                 completed.
               </p>
