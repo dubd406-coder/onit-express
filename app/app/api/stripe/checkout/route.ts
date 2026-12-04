@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import type Stripe from "stripe";
 import {
   DELIVERY_FEE_CENTS,
-  MARKUP_PERCENT,
   formatPrice,
   getStripe,
   isStripeConfigured,
@@ -227,7 +226,7 @@ export async function POST(request: Request) {
       price_data: {
         currency: "usd",
         product_data: {
-          name: `OnIt Express service markup (${MARKUP_PERCENT}%)`,
+          name: "Service fee",
         },
         unit_amount: markup,
       },
