@@ -5,7 +5,7 @@ import { PARTNER_CATEGORIES, categoryName } from "@/lib/types";
 import { formatPrice } from "@/lib/stripe";
 import type { Partner } from "@/lib/types";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 async function getFeaturedPartners(): Promise<Partner[]> {
   if (!isSupabaseConfigured()) return DEMO_PARTNERS;
