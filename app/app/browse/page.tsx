@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getServerSupabase, isSupabaseConfigured } from "@/lib/supabase-server";
-import { DEMO_PARTNERS, demoEmoji } from "@/lib/demo-data";
-import { PARTNER_CATEGORIES, categoryName } from "@/lib/types";
+import { DEMO_PARTNERS } from "@/lib/demo-data";
+import { PARTNER_CATEGORIES, categoryImage, categoryName } from "@/lib/types";
 import type { Partner } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -112,7 +112,7 @@ export default async function BrowsePage({
               <article key={partner.id} className="listing">
                 <Link href={`/places/${partner.id}`}>
                   <div className="art" aria-hidden>
-                    {demoMode ? demoEmoji(partner) : "📦"}
+                    <img src={categoryImage(partner.category)} alt="" />
                   </div>
                   <div className="listing-body">
                     {demoMode && <span className="pill example">EXAMPLE PLACE</span>}{" "}

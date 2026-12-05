@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getServerSupabase, isSupabaseConfigured } from "@/lib/supabase-server";
-import { demoPartnerById, demoItemsForPartner, demoEmoji } from "@/lib/demo-data";
-import { categoryName } from "@/lib/types";
+import { demoPartnerById, demoItemsForPartner } from "@/lib/demo-data";
+import { categoryImage, categoryName } from "@/lib/types";
 import { formatPrice } from "@/lib/stripe";
 import AddToCartButton from "@/components/AddToCartButton";
 import type { MenuItem, Partner } from "@/lib/types";
@@ -57,7 +57,7 @@ export default async function PlacePage({
         <div className="detail">
           <div>
             <div className="detail-photo" aria-hidden>
-              {demoMode ? demoEmoji(partner) : "📦"}
+              <img src={categoryImage(partner.category)} alt="" />
             </div>
             <div style={{ marginTop: 16 }}>
               <div className="meta-row">

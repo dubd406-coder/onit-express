@@ -27,17 +27,26 @@ export const PARTNER_CATEGORIES: {
   slug: PartnerCategory;
   name: string;
   emoji: string;
+  image: string;
   description: string;
 }[] = [
-  { slug: "restaurants", name: "Restaurants", emoji: "🍽️", description: "Local restaurants that don't deliver — we bring the food to you." },
-  { slug: "groceries", name: "Groceries", emoji: "🛒", description: "Groceries and everyday food from local stores." },
-  { slug: "household", name: "Household", emoji: "🏠", description: "Household goods and everyday essentials." },
-  { slug: "hardware", name: "Hardware & Tools", emoji: "🔧", description: "Tools, hardware, and building supplies." },
-  { slug: "auto-parts", name: "Auto Parts", emoji: "🚗", description: "Car parts and auto supplies." },
+  { slug: "restaurants", name: "Restaurants", emoji: "🍽️", image: "/images/cat-restaurants.jpg", description: "Local restaurants that don't deliver — we bring the food to you." },
+  { slug: "groceries", name: "Groceries", emoji: "🛒", image: "/images/cat-groceries.jpg", description: "Groceries and everyday food from local stores." },
+  { slug: "household", name: "Household", emoji: "🏠", image: "/images/cat-household.jpg", description: "Household goods and everyday essentials." },
+  { slug: "hardware", name: "Hardware & Tools", emoji: "🔧", image: "/images/cat-hardware.jpg", description: "Tools, hardware, and building supplies." },
+  { slug: "auto-parts", name: "Auto Parts", emoji: "🚗", image: "/images/cat-auto-parts.jpg", description: "Car parts and auto supplies." },
 ];
 
 export function categoryName(slug: string): string {
   return PARTNER_CATEGORIES.find((c) => c.slug === slug)?.name ?? slug;
+}
+
+/** Photo for a category — used for place art and category cards. */
+export function categoryImage(slug: string): string {
+  return (
+    PARTNER_CATEGORIES.find((c) => c.slug === slug)?.image ??
+    "/images/cat-groceries.jpg"
+  );
 }
 
 export interface Partner {
