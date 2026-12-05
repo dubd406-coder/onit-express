@@ -89,8 +89,10 @@ export default async function PlacePage({
           <div className="card">
             <h3>Menu</h3>
             <p className="muted" style={{ fontSize: 13 }}>
-              Prices are the menu prices. A service fee and a $4.99
-              delivery fee per place are added at checkout.
+              Prices are the menu prices. A service fee and a delivery
+              fee are added at checkout — you set the delivery fee
+              for each place (from $10), and couriers can take it
+              or bid lower to win the delivery.
             </p>
             {available.length === 0 ? (
               <p className="muted">No items available right now.</p>

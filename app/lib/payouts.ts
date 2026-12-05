@@ -1,12 +1,22 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { courierDeliveryEarningsCents } from "./stripe";
 
 /**
- * Payouts (Phase 1).
+ * Payouts (Phase 1 + courier bidding).
  *
  * When a delivery leg is delivered, the money owed is recorded in
  * the `payouts` table — nothing is faked:
  *   * the partner is owed the leg's menu-price subtotal,
- *   * the courier is owed the leg's delivery fee.
+ *   * the courier is owed their share of the leg's TOTAL on the
+ *     delivery — the AGREED delivery amount (the amount the leg
+ *     was won at — the offered fee, or a lower winning bid) PLUS
+ *     any tip the customer left. The platform keeps its share of
+ *     that total plus the markup; neither enters a payout row.
+ *     Dollar amounts only — the split lives in config, never in
+ *     the UI.
+ * Tipping isn't built in the app yet, so tip_cents is 0 for now —
+ * the split is written as fee + tip so it is correct the day a
+ * tip flow is added.
  * The platform keeps the markup; it never enters a payout row.
  *
  * Paying out uses Stripe Connect transfers: the platform is the
@@ -25,7 +35,12 @@ export interface LegPayoutInput {
   partner_owner_id: string;
   partner_subtotal_cents: number;
   courier_id: string | null;
-  fee_cents: number;
+  /** The leg's agreed delivery amount (offered fee, or winning bid). */
+  agreed_fee_cents: number;
+  /** Tip the customer left for this delivery, in cents. 0 until a
+      tip flow is built — the platform's share applies to fee + tip,
+      so the split is already correct when tips arrive. */
+  tip_cents?: number;
 }
 
 /**
@@ -65,13 +80,16 @@ export async function recordLegPayouts(
       status: "owed",
     });
   }
-  if (!have.has("courier") && input.courier_id && input.fee_cents > 0) {
+  if (!have.has("courier") && input.courier_id && input.agreed_fee_cents > 0) {
     rows.push({
       recipient_id: input.courier_id,
       role: "courier",
       order_id: input.order_id,
       leg_id: input.leg_id,
-      amount_cents: input.fee_cents,
+      amount_cents: courierDeliveryEarningsCents(
+        input.agreed_fee_cents,
+        input.tip_cents ?? 0
+      ),
       currency: "USD",
       status: "owed",
     });

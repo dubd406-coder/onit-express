@@ -14,8 +14,9 @@ export const dynamic = "force-dynamic";
  *
  * Side effects on delivery:
  *   * the leg's payouts are recorded (partner: menu-price subtotal
- *     for their leg; courier: the leg's delivery fee) — see
- *     lib/payouts.ts. Nothing is paid out automatically; payouts
+ *     for their leg; courier: their share of the leg's total on
+ *     the delivery — the agreed delivery amount plus any tip)
+ *     — see lib/payouts.ts. Nothing is paid out automatically;
  *     are released via POST /api/payouts/[id]/release once the
  *     recipient has finished Connect onboarding.
  *   * when every leg of the order is delivered, the order itself
@@ -60,7 +61,7 @@ export async function POST(
 
   const { data: leg } = await service
     .from("delivery_legs")
-    .select("id, status, order_id, partner_id, courier_id, fee_cents")
+    .select("id, status, order_id, partner_id, courier_id, fee_cents, offered_fee_cents, agreed_fee_cents, tip_cents")
     .eq("id", id)
     .single();
   if (!leg) {
@@ -76,6 +77,9 @@ export async function POST(
     partner_id: string;
     courier_id: string | null;
     fee_cents: number;
+    offered_fee_cents: number | null;
+    agreed_fee_cents: number | null;
+    tip_cents: number | null;
   };
   if (legRow.courier_id !== user.id) {
     return NextResponse.json(
@@ -137,7 +141,8 @@ export async function POST(
     }
 
     // Record what this leg owes: the partner's menu-price subtotal
-    // for the leg, and the courier's delivery fee.
+    // for the leg, and the courier's share of the agreed delivery
+    // amount plus any tip (the offered fee, or a lower winning bid).
     const { data: items } = await service
       .from("order_items")
       .select("price_cents, quantity")
@@ -160,7 +165,9 @@ export async function POST(
         partner_owner_id: (partner as { owner_id: string }).owner_id,
         partner_subtotal_cents: partnerSubtotal,
         courier_id: legRow.courier_id,
-        fee_cents: legRow.fee_cents,
+        agreed_fee_cents:
+          legRow.agreed_fee_cents ?? legRow.offered_fee_cents ?? legRow.fee_cents,
+        tip_cents: legRow.tip_cents ?? 0,
       });
     }
   }

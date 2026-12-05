@@ -12,6 +12,7 @@ import type { OrderTotals } from "@/lib/pricing";
 import type { CartLine } from "@/lib/types";
 
 const STORAGE_KEY = "onit-express-cart";
+const FEES_STORAGE_KEY = "onit-express-delivery-fees";
 
 const ZERO_TOTALS: OrderTotals = {
   subtotal_cents: 0,
@@ -27,6 +28,9 @@ interface CartContextValue {
   /** True once totals match the current lines (false while fetching). */
   totalsReady: boolean;
   count: number;
+  /** The customer's offered delivery fee per place, in cents. */
+  offeredFees: Record<string, number>;
+  setOfferedFee: (partnerId: string, cents: number) => void;
   addLine: (line: Omit<CartLine, "quantity">, quantity?: number) => void;
   setQuantity: (menuItemId: string, quantity: number) => void;
   removeLine: (menuItemId: string) => void;
@@ -55,20 +59,42 @@ function loadCart(): CartLine[] {
   }
 }
 
+function loadOfferedFees(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(FEES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object") return {};
+    const fees: Record<string, number> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === "number" && Number.isFinite(value)) {
+        fees[key] = Math.round(value);
+      }
+    }
+    return fees;
+  } catch {
+    return {};
+  }
+}
+
 /**
  * Client-side cart, persisted in localStorage.
  * Multi-place by design: at checkout the cart splits into one
  * delivery leg per place, each with its own delivery fee
- * (see lib/pricing.ts).
+ * (see lib/pricing.ts). The customer offers the fee for each leg
+ * — the offer lives here too, so the cart page can let them raise
+ * it for faster service.
  */
 export function CartProvider({ children }: { children: ReactNode }) {
   const [lines, setLines] = useState<CartLine[]>([]);
+  const [offeredFees, setOfferedFees] = useState<Record<string, number>>({});
   const [loaded, setLoaded] = useState(false);
   const [totals, setTotals] = useState<OrderTotals>(ZERO_TOTALS);
   const [totalsReady, setTotalsReady] = useState(false);
 
   useEffect(() => {
     setLines(loadCart());
+    setOfferedFees(loadOfferedFees());
     setLoaded(true);
   }, []);
 
@@ -80,6 +106,29 @@ export function CartProvider({ children }: { children: ReactNode }) {
       // Storage full/blocked — the cart still works in memory.
     }
   }, [lines, loaded]);
+
+  // Keep the offered fees in step with the cart: drop fees for
+  // places no longer in the cart, persist the rest.
+  useEffect(() => {
+    if (!loaded) return;
+    const partnerIds = new Set(lines.map((l) => l.partner_id));
+    setOfferedFees((prev) => {
+      const next: Record<string, number> = {};
+      for (const [key, value] of Object.entries(prev)) {
+        if (partnerIds.has(key)) next[key] = value;
+      }
+      return next;
+    });
+  }, [lines, loaded]);
+
+  useEffect(() => {
+    if (!loaded) return;
+    try {
+      localStorage.setItem(FEES_STORAGE_KEY, JSON.stringify(offeredFees));
+    } catch {
+      // Storage full/blocked — the fees still work in memory.
+    }
+  }, [offeredFees, loaded]);
 
   // Totals are priced on the server (POST /api/cart-totals): the markup
   // lives in a server-only env var, and reading it in the browser threw
@@ -96,7 +145,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     fetch("/api/cart-totals", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ lines }),
+      body: JSON.stringify({ lines, offered_fees: offeredFees }),
     })
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error("pricing failed"))))
       .then((data: { totals?: OrderTotals }) => {
@@ -112,7 +161,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [lines, loaded]);
+  }, [lines, offeredFees, loaded]);
 
   const value = useMemo<CartContextValue>(() => {
     return {
@@ -120,6 +169,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
       totals,
       totalsReady,
       count: lines.reduce((sum, l) => sum + l.quantity, 0),
+      offeredFees,
+      setOfferedFee: (partnerId, cents) => {
+        setOfferedFees((prev) => ({ ...prev, [partnerId]: cents }));
+      },
       addLine: (line, quantity = 1) => {
         setLines((prev) => {
           const existing = prev.find(
@@ -149,9 +202,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
           prev.filter((l) => l.menu_item_id !== menuItemId)
         );
       },
-      clear: () => setLines([]),
+      clear: () => {
+        setLines([]);
+        setOfferedFees({});
+      },
     };
-  }, [lines, totals, totalsReady]);
+  }, [lines, totals, totalsReady, offeredFees]);
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }

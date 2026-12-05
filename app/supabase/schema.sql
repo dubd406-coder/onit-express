@@ -7,10 +7,15 @@
 --   * Partners are local restaurants/stores that do NOT offer their
 --     own delivery (no_own_delivery attestation).
 --   * Customer pays menu price + MARKUP_PERCENT markup on the items
---     subtotal + DELIVERY_FEE_CENTS per delivery leg.
+--     subtotal + the delivery fee they OFFER for each leg (never
+--     below the flat-rate floor — they can raise it for faster
+--     service). Couriers claim a leg at the offered fee or bid
+--     lower to win it (see lib/bidding.ts); if a lower bid wins,
+--     the difference is refunded to the customer.
 --   * One delivery leg per place in the order, each with its own fee.
---   * Partner gets the full menu price; courier gets the full
---     delivery fee; the platform keeps the markup.
+--   * Partner gets the full menu price; courier gets their share of
+--     the leg's agreed delivery amount; the platform keeps the
+--     markup plus its share of the agreed amount.
 --   * A future multi-stop option can group legs under one courier;
 --     Phase 1 keeps legs independent (one courier per leg).
 -- ============================================================
@@ -195,6 +200,13 @@ create index if not exists order_items_partner_idx on public.order_items (partne
 -- own courier (Phase 1: one courier per leg). A future multi-stop
 -- option can group legs under one courier — the model already
 -- supports it, nothing here needs to change to add it.
+-- offered_fee_cents is what the customer offered at checkout (what
+-- they were charged); agreed_fee_cents is the final amount — the
+-- offered fee, or a lower winning bid — set when the leg is claimed
+-- or won. tip_cents is the tip the customer left for the courier
+-- (0 until a tip flow is built); the courier's share applies to the
+-- agreed fee plus the tip. refund_cents is what went back to the
+-- customer when a lower bid won.
 create table if not exists public.delivery_legs (
   id uuid primary key default gen_random_uuid(),
   order_id uuid not null references public.orders (id) on delete cascade,
@@ -202,7 +214,13 @@ create table if not exists public.delivery_legs (
   courier_id uuid references public.profiles (id) on delete set null,
   status text not null default 'pending'
     check (status in ('pending', 'assigned', 'picked_up', 'delivered')),
-  fee_cents integer not null default 499,
+  fee_cents integer not null default 1000,
+  offered_fee_cents integer not null default 1000,
+  agreed_fee_cents integer,
+  tip_cents integer not null default 0,
+  refund_cents integer not null default 0,
+  stripe_refund_id text,
+  refund_error text,
   picked_up_at timestamptz,
   delivered_at timestamptz,
   created_at timestamptz not null default now(),
@@ -216,11 +234,28 @@ create trigger delivery_legs_updated_at
   before update on public.delivery_legs
   for each row execute function public.set_updated_at();
 
+-- ---------- Leg bids ----------
+-- A courier's binding bid to run a leg for less than the customer's
+-- offered fee. The lowest open bid wins when the order becomes
+-- ready (or immediately, if it already is). A courier claiming the
+-- leg at the offered fee beats every bid.
+create table if not exists public.leg_bids (
+  id uuid primary key default gen_random_uuid(),
+  leg_id uuid not null references public.delivery_legs (id) on delete cascade,
+  courier_id uuid not null references public.profiles (id) on delete cascade,
+  bid_cents integer not null check (bid_cents > 0),
+  status text not null default 'open'
+    check (status in ('open', 'won', 'lost')),
+  created_at timestamptz not null default now()
+);
+create index if not exists leg_bids_leg_idx on public.leg_bids (leg_id, bid_cents, created_at);
+create index if not exists leg_bids_courier_idx on public.leg_bids (courier_id, created_at desc);
+
 -- ---------- Payouts ----------
 -- Money owed to partners and couriers, recorded when a leg is
--- delivered. Partner: the leg's menu-price subtotal. Courier: the
--- leg's delivery fee. Paid out via Stripe Connect transfers
--- (see lib/payouts.ts / POST /api/payouts/[id]/release).
+-- delivered. Partner: the leg's menu-price subtotal. Courier: their
+-- share of the leg's agreed delivery amount. Paid out via Stripe
+-- Connect transfers (see lib/payouts.ts / POST /api/payouts/[id]/release).
 create table if not exists public.payouts (
   id uuid primary key default gen_random_uuid(),
   recipient_id uuid not null references public.profiles (id) on delete cascade,
@@ -253,6 +288,7 @@ alter table public.menu_items enable row level security;
 alter table public.orders enable row level security;
 alter table public.order_items enable row level security;
 alter table public.delivery_legs enable row level security;
+alter table public.leg_bids enable row level security;
 alter table public.payouts enable row level security;
 
 -- Profiles: anyone can read; a user manages only their own row.
@@ -351,6 +387,19 @@ create policy "delivery_legs_read" on public.delivery_legs
   );
 -- Claims and status changes go through the API routes (service role).
 
+-- Leg bids: visible to couriers on legs they can see (pending legs
+-- are public to couriers) and to the courier who placed them.
+-- Writes go through the API routes (service role) only.
+drop policy if exists "leg_bids_read" on public.leg_bids;
+create policy "leg_bids_read" on public.leg_bids
+  for select using (
+    courier_id = auth.uid()
+    or exists (select 1 from public.delivery_legs dl
+               where dl.id = leg_id and dl.status = 'pending')
+    or exists (select 1 from public.delivery_legs dl
+               where dl.id = leg_id and dl.courier_id = auth.uid())
+  );
+
 -- Payouts: only the recipient reads their own payouts.
 drop policy if exists "payouts_read_own" on public.payouts;
 create policy "payouts_read_own" on public.payouts
@@ -370,4 +419,5 @@ grant select, insert, update, delete on public.menu_items to anon, authenticated
 grant select, insert, update on public.orders to anon, authenticated, service_role;
 grant select, insert on public.order_items to anon, authenticated, service_role;
 grant select, insert, update on public.delivery_legs to anon, authenticated, service_role;
+grant select, insert, update on public.leg_bids to anon, authenticated, service_role;
 grant select, insert, update on public.payouts to anon, authenticated, service_role;

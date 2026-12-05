@@ -11,9 +11,11 @@ import { isSupabaseConfigured } from "@/lib/supabase-client";
  * Cart page. The cart lives in localStorage (see CartProvider).
  * At checkout it splits into one delivery leg per place, each with
  * its own delivery fee — the split is shown here before you pay.
+ * You set the delivery fee for each place: the minimum applies by
+ * default, and offering more gets a courier to you faster.
  */
 export default function CartPage() {
-  const { lines, totals, totalsReady, setQuantity, removeLine, clear } = useCart();
+  const { lines, totals, totalsReady, offeredFees, setOfferedFee, setQuantity, removeLine, clear } = useCart();
   const router = useRouter();
   const [address, setAddress] = useState({
     name: "",
@@ -40,6 +42,7 @@ export default function CartPage() {
             menu_item_id: l.menu_item_id,
             quantity: l.quantity,
           })),
+          delivery_fees: offeredFees,
           delivery_address: address,
         }),
       });
@@ -79,8 +82,9 @@ export default function CartPage() {
         <h2>Your cart</h2>
         <p className="muted">
           One order can cover several places — each place is its own
-          delivery leg with its own ${formatPrice(DELIVERY_FEE_CENTS).slice(1)}{" "}
-          delivery fee.
+          delivery leg. You set the delivery fee for each place
+          (minimum {formatPrice(DELIVERY_FEE_CENTS)}); offering more
+          gets a courier to you faster.
         </p>
 
         <div className="detail">
@@ -91,9 +95,32 @@ export default function CartPage() {
                   <Link href={`/places/${leg.partner_id}`}>{leg.partner_name}</Link>
                 </h3>
                 <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
-                  Delivery leg · fee {formatPrice(leg.fee_cents)} (goes to
-                  your courier)
+                  Delivery leg · your courier sees this offer
                 </p>
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, marginBottom: 12 }}>
+                  Delivery fee for this place: $
+                  <input
+                    type="number"
+                    min={DELIVERY_FEE_CENTS / 100}
+                    step={0.5}
+                    value={((offeredFees[leg.partner_id] ?? leg.fee_cents) / 100).toFixed(2)}
+                    onChange={(e) => {
+                      const dollars = Number(e.target.value);
+                      if (Number.isFinite(dollars)) {
+                        setOfferedFee(
+                          leg.partner_id,
+                          Math.round(dollars * 100)
+                        );
+                      }
+                    }}
+                    style={{ width: 90 }}
+                    aria-label={`Delivery fee for ${leg.partner_name}`}
+                  />
+                  <span className="muted" style={{ fontSize: 12 }}>
+                    (minimum {formatPrice(DELIVERY_FEE_CENTS)} — offer more
+                    for faster pickup)
+                  </span>
+                </label>
                 {leg.lines.map((line) => (
                   <div key={line.menu_item_id} className="menu-row">
                     <div>
@@ -161,8 +188,7 @@ export default function CartPage() {
               <div className="row">
                 <span>
                   Delivery ({totals.legs.length}{" "}
-                  {totals.legs.length === 1 ? "leg" : "legs"} ×{" "}
-                  {formatPrice(DELIVERY_FEE_CENTS)})
+                  {totals.legs.length === 1 ? "leg" : "legs"} — your offers)
                 </span>
                 <span>{formatPrice(totals.delivery_fees_cents)}</span>
               </div>
@@ -173,8 +199,10 @@ export default function CartPage() {
             </div>
             )}
             <p className="muted" style={{ fontSize: 12 }}>
-              Each place gets its
-              full menu price; each courier gets the full delivery fee.
+              Each place gets its full menu price; each courier gets the
+              delivery amount shown for their leg. If a courier takes
+              your delivery for less than you offered, the difference
+              comes back to you.
             </p>
 
             <h3 style={{ marginTop: 20 }}>Delivery address</h3>

@@ -4,9 +4,10 @@
 A NEW, separate delivery app (not ONIT Market): local restaurants and
 stores that do NOT offer their own delivery list their menus/catalogs;
 customers order; a local courier delivers. The app charges menu price +
-a service fee + a $4.99 delivery fee per delivery leg. The partner gets
-the full menu price, the courier gets the full delivery fee, the
-platform keeps the markup.
+a service fee + the delivery fee the customer offers per delivery leg
+(from $10). The partner gets the full menu price, the courier earns
+their share of the agreed delivery amount, the platform keeps the
+markup plus its share of the delivery amount.
 
 ## Where things stand (Phase 1, 2026-12-02)
 - Fresh Next.js 16 app (App Router + TypeScript) at
@@ -26,8 +27,13 @@ platform keeps the markup.
 ## Business model (implemented in lib/pricing.ts — one place)
 - `subtotal` = menu prices (partner is owed this)
 - `markup` = MARKUP_PERCENT (env, default 11) of subtotal (platform keeps)
-- `delivery fee` = DELIVERY_FEE_CENTS (env, default 499 = $4.99) per
-  delivery leg — one leg per place in the order (courier is owed this)
+- `delivery fee` = the customer's offered fee per delivery leg (never
+  below the DELIVERY_FEE_CENTS floor, default 1000 = $10.00) — one leg
+  per place in the order. Couriers claim a leg at the offered fee or
+  bid lower to win it (see lib/bidding.ts); if a lower bid wins, the
+  customer is refunded the difference. The courier earns their share
+  of the agreed amount; the platform keeps its share of the agreed
+  amount plus the markup. Dollar amounts only, everywhere.
 - `total` = subtotal + markup + delivery fees
 - Multi-place order = one delivery leg per place, each with its own fee.
   A future multi-stop option (one courier, several places) can group

@@ -108,7 +108,11 @@ export default async function OrderDetailPage({
 
             <div className="card">
               <h3>Deliveries</h3>
-              {(order.delivery_legs ?? []).map((leg) => (
+              {(order.delivery_legs ?? []).map((leg) => {
+                const offered = leg.offered_fee_cents ?? leg.fee_cents;
+                const agreed = leg.agreed_fee_cents;
+                const refunded = leg.refund_cents ?? 0;
+                return (
                 <div key={leg.id} className="menu-row">
                   <div>
                     <h4>{leg.partner?.name ?? "A place"}</h4>
@@ -117,11 +121,16 @@ export default async function OrderDetailPage({
                       {leg.courier?.display_name
                         ? ` · courier ${leg.courier.display_name}`
                         : ""}
+                      {agreed !== null && agreed !== undefined && agreed !== offered
+                        ? ` · agreed ${formatPrice(agreed)} (offered ${formatPrice(offered)})`
+                        : ""}
+                      {refunded > 0 ? ` · refunded ${formatPrice(refunded)}` : ""}
                     </p>
                   </div>
-                  <strong>{formatPrice(leg.fee_cents)}</strong>
+                  <strong>{formatPrice(offered)}</strong>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -144,6 +153,25 @@ export default async function OrderDetailPage({
                 <span>Total paid</span>
                 <span>{formatPrice(order.total_cents)}</span>
               </div>
+              {(() => {
+                const refunded = (order.delivery_legs ?? []).reduce(
+                  (sum, leg) => sum + (leg.refund_cents ?? 0),
+                  0
+                );
+                if (refunded <= 0) return null;
+                return (
+                  <>
+                    <div className="row">
+                      <span>Delivery refunds (lower winning bid)</span>
+                      <span>−{formatPrice(refunded)}</span>
+                    </div>
+                    <div className="row total">
+                      <span>Net paid</span>
+                      <span>{formatPrice(order.total_cents - refunded)}</span>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
             {order.delivery_address && (
               <>

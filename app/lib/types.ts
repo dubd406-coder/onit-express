@@ -85,6 +85,12 @@ export interface MenuItem {
 
 /** One delivery leg = one place in an order. A multi-place order
     splits into one leg per place, each with its own delivery fee.
+    The customer offers the fee at checkout (never below the
+    flat-rate floor) and can raise it for faster service; couriers
+    claim the leg at the offered fee or bid lower to win it
+    (see lib/bidding.ts). The agreed amount is what the courier
+    earns from and what the customer ultimately pays for the leg —
+    if a lower bid wins, the difference is refunded.
     A future multi-stop option can group legs under one courier;
     Phase 1 keeps legs independent (one courier per leg). */
 export type LegStatus = "pending" | "assigned" | "picked_up" | "delivered";
@@ -102,12 +108,43 @@ export interface DeliveryLeg {
   partner_id: string;
   courier_id: string | null;
   status: LegStatus;
+  /** The delivery fee for this leg (what the customer was charged). */
   fee_cents: number;
+  /** The customer's offered fee for this leg (same as fee_cents). */
+  offered_fee_cents: number;
+  /** The final agreed amount — the offered fee, or a lower winning
+      bid. Null until a courier claims the leg or wins a bid. */
+  agreed_fee_cents: number | null;
+  /** Tip the customer left for this delivery, in cents. 0 until a
+      tip flow is built — the courier's share applies to the fee
+      plus any tip, so this is part of their total on the delivery. */
+  tip_cents: number;
+  /** Amount refunded to the customer when a lower bid won (0 otherwise). */
+  refund_cents: number;
+  /** Stripe refund id for the difference, when one was issued. */
+  stripe_refund_id: string | null;
+  /** Why a refund couldn't be issued, when one is owed. */
+  refund_error: string | null;
   picked_up_at: string | null;
   delivered_at: string | null;
   created_at: string;
   updated_at: string;
   partner?: Partner | null;
+  courier?: Profile | null;
+}
+
+/** One courier's binding bid to run a leg for less than the
+    customer's offered fee. Bids are open until the leg is claimed
+    or won; the lowest open bid wins when the order becomes ready. */
+export type LegBidStatus = "open" | "won" | "lost";
+
+export interface LegBid {
+  id: string;
+  leg_id: string;
+  courier_id: string;
+  bid_cents: number;
+  status: LegBidStatus;
+  created_at: string;
   courier?: Profile | null;
 }
 
@@ -203,7 +240,9 @@ export interface Payout {
   role: PayoutRole;
   order_id: string | null;
   leg_id: string | null;
-  /** Partner: menu-price subtotal for their leg. Courier: the leg's delivery fee. */
+  /** Partner: menu-price subtotal for their leg. Courier: their share
+      of the leg's agreed delivery amount (dollar amounts only — the
+      split lives in config, never in the UI). */
   amount_cents: number;
   currency: string;
   status: PayoutStatus;

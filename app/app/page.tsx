@@ -54,8 +54,8 @@ export default async function Home() {
               </Link>
             </div>
             <p style={{ fontSize: 13 }}>
-              Menu price + service fee · $4.99 delivery per place · Partners
-              keep the full menu price
+              Menu price + service fee · delivery from $10 per place ·
+              Partners keep the full menu price
             </p>
           </div>
 
@@ -184,8 +184,8 @@ export default async function Home() {
             <h2>Own a place? Drive a car? Get ONit.</h2>
             <p>
               Restaurants and stores that don&apos;t deliver get new orders
-              with zero delivery work. Couriers earn the full $4.99
-              delivery fee on every leg they run.
+              with zero delivery work. Couriers earn the delivery
+              amount shown on every leg they run.
             </p>
           </div>
           <div className="grid">
@@ -205,7 +205,7 @@ export default async function Home() {
               <h3>For couriers</h3>
               <p>
                 Claim delivery legs near you, pick up, drop off, and earn
-                the full delivery fee on every leg.
+                the delivery amount shown on every leg.
               </p>
               <Link className="btn small" href="/courier">
                 Start delivering →

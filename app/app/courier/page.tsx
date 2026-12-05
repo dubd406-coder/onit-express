@@ -13,7 +13,7 @@ import {
   type Order,
   type Payout,
 } from "@/lib/types";
-import { formatPrice } from "@/lib/stripe";
+import { formatPrice, courierDeliveryEarningsCents } from "@/lib/stripe";
 import CourierLegActions from "@/components/CourierLegActions";
 import BecomeCourierButton from "@/components/BecomeCourierButton";
 import OnboardingButton from "@/components/OnboardingButton";
@@ -22,8 +22,13 @@ import PayoutReleaseButton from "@/components/PayoutReleaseButton";
 export const dynamic = "force-dynamic";
 
 /**
- * Courier dashboard — available (unclaimed) delivery legs to claim,
- * your active deliveries, and your payouts (full delivery fee per leg).
+ * Courier dashboard — available (unclaimed) delivery legs to claim
+ * or bid on, your active deliveries, and your payouts.
+ *
+ * Available legs are listed highest offer first: the customer sets
+ * the delivery fee for each leg, and you can take it at the offered
+ * amount or bid lower to win it. Your earnings on each leg are
+ * shown in dollars.
  */
 export default async function CourierPage({
   searchParams,
@@ -39,9 +44,10 @@ export default async function CourierPage({
           <p className="muted">
             Courier work needs Supabase connected (see SETUP.md). Here&apos;s
             the deal: claim delivery legs near you, pick up, drop off, and
-            earn the full $4.99 delivery fee on every leg. One courier per
-            leg in Phase 1 — a multi-stop option (one courier, several
-            places) is planned for later.
+            earn the delivery amount shown on every leg — customers set
+            the offer, from $10 up, and you can take it or bid lower
+            to win it. One courier per leg in Phase 1 — a multi-stop
+            option (one courier, several places) is planned for later.
           </p>
           <Link className="btn" href="/browse">
             See example places →
@@ -67,10 +73,12 @@ export default async function CourierPage({
   const payoutsReady = Boolean(profileRow?.stripe_onboarding_complete);
 
   // Available legs: pending, and the order is paid (placed or later).
+  // Highest offer first — the best-paying jobs are at the top.
   const { data: availableLegs } = await service!
     .from("delivery_legs")
     .select("*, partner:partners(*), order:orders(*)")
     .eq("status", "pending")
+    .order("offered_fee_cents", { ascending: false })
     .order("created_at", { ascending: true })
     .limit(20);
   const available = (
@@ -78,6 +86,28 @@ export default async function CourierPage({
   ).filter((leg) =>
     ["placed", "accepted", "preparing", "ready"].includes(leg.order?.status)
   );
+
+  // Open bids on the available legs (lowest per leg + my bid, if any).
+  const availableIds = available.map((leg) => leg.id);
+  const lowestBidByLeg = new Map<string, number>();
+  const myBidByLeg = new Map<string, number>();
+  if (availableIds.length > 0) {
+    const { data: bids } = await service!
+      .from("leg_bids")
+      .select("leg_id, courier_id, bid_cents")
+      .in("leg_id", availableIds)
+      .eq("status", "open")
+      .order("bid_cents", { ascending: true });
+    for (const bid of ((bids as { leg_id: string; courier_id: string; bid_cents: number }[] | null) ?? [])) {
+      if (!lowestBidByLeg.has(bid.leg_id)) {
+        lowestBidByLeg.set(bid.leg_id, bid.bid_cents);
+      }
+      // Bids arrive lowest-first, so the first of mine is my lowest.
+      if (bid.courier_id === user.id && !myBidByLeg.has(bid.leg_id)) {
+        myBidByLeg.set(bid.leg_id, bid.bid_cents);
+      }
+    }
+  }
 
   // My active deliveries.
   const { data: myLegs } = await service!
@@ -88,7 +118,8 @@ export default async function CourierPage({
     .order("created_at", { ascending: true });
   const mine = (myLegs as unknown as (DeliveryLeg & { order: Order })[] | null) ?? [];
 
-  // My payouts (courier = full delivery fee per delivered leg).
+  // My payouts (courier = their share of the agreed delivery
+  // amount per delivered leg).
   const { data: payouts } = await service!
     .from("payouts")
     .select("*")
@@ -121,9 +152,11 @@ export default async function CourierPage({
             <h3>Become a courier</h3>
             <p className="muted">
               Claim delivery legs near you, pick up from the place, drop
-              off at the customer, and earn the full $4.99 delivery fee
-              on every leg. You&apos;ll need to set up payouts (Stripe
-              Connect) so the money can reach your bank account.
+              off at the customer, and earn the delivery amount shown on
+              each leg — customers set the offer, from $10 up, and you
+              can take it or bid lower to win it. You&apos;ll need to
+              set up payouts (Stripe Connect) so the money can reach
+              your bank account.
             </p>
             <BecomeCourierButton />
           </div>
@@ -141,7 +174,11 @@ export default async function CourierPage({
                   </div>
                 ) : (
                   <div style={{ display: "grid", gap: 12 }}>
-                    {available.map((leg) => (
+                    {available.map((leg) => {
+                      const offered = leg.offered_fee_cents ?? leg.fee_cents;
+                      const lowestBid = lowestBidByLeg.get(leg.id) ?? null;
+                      const myBid = myBidByLeg.get(leg.id) ?? null;
+                      return (
                       <article key={leg.id} className="card">
                         <div
                           style={{
@@ -164,17 +201,35 @@ export default async function CourierPage({
                             </div>
                             <div style={{ marginTop: 6 }}>
                               <span className="pill">
-                                Earn {formatPrice(leg.fee_cents)}
+                                Offer {formatPrice(offered)} · you&apos;d earn{" "}
+                                {formatPrice(courierDeliveryEarningsCents(offered))}
                               </span>{" "}
                               <span className="pill muted">
                                 {LEG_STATUS_LABELS[leg.status]}
                               </span>
+                              {lowestBid !== null && (
+                                <span className="pill">
+                                  Lowest bid so far: {formatPrice(lowestBid)}
+                                </span>
+                              )}
+                              {myBid !== null && (
+                                <span className="pill">
+                                  Your bid: {formatPrice(myBid)}
+                                </span>
+                              )}
                             </div>
                           </div>
-                          <CourierLegActions legId={leg.id} status={leg.status} />
+                          <CourierLegActions
+                            legId={leg.id}
+                            status={leg.status}
+                            offeredFeeCents={offered}
+                            earningsCents={courierDeliveryEarningsCents(offered)}
+                            lowestBidCents={lowestBid}
+                          />
                         </div>
                       </article>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
 
@@ -183,7 +238,12 @@ export default async function CourierPage({
                   <p className="muted">You haven&apos;t claimed a delivery yet.</p>
                 ) : (
                   <div style={{ display: "grid", gap: 12 }}>
-                    {mine.map((leg) => (
+                    {mine.map((leg) => {
+                      const agreed =
+                        leg.agreed_fee_cents ??
+                        leg.offered_fee_cents ??
+                        leg.fee_cents;
+                      return (
                       <article key={leg.id} className="card">
                         <div
                           style={{
@@ -205,14 +265,16 @@ export default async function CourierPage({
                                 {LEG_STATUS_LABELS[leg.status]}
                               </span>{" "}
                               <span className="pill">
-                                Earn {formatPrice(leg.fee_cents)}
+                                You&apos;ll earn{" "}
+                                {formatPrice(courierDeliveryEarningsCents(agreed))}
                               </span>
                             </div>
                           </div>
                           <CourierLegActions legId={leg.id} status={leg.status} />
                         </div>
                       </article>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -224,8 +286,8 @@ export default async function CourierPage({
                     Owed to you: <strong>{formatPrice(owedCents)}</strong>
                   </p>
                   <p className="muted" style={{ fontSize: 13 }}>
-                    You keep the full delivery fee on every leg you
-                    deliver. Payouts are recorded when you mark a delivery
+                    Your earnings on each delivery are shown on the leg.
+                    Payouts are recorded when you mark a delivery
                     delivered.
                   </p>
                   {payoutsReady ? (

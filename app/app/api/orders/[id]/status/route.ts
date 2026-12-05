@@ -4,6 +4,7 @@ import {
   getServiceSupabase,
   isSupabaseConfigured,
 } from "@/lib/supabase-server";
+import { resolveBidsForOrder } from "@/lib/bidding";
 import type { OrderStatus } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -113,5 +114,13 @@ export async function POST(
       { status: 500 }
     );
   }
+
+  // The food is ready — any still-pending leg with open bids goes
+  // to its lowest bidder now (see lib/bidding.ts). Best-effort:
+  // a leg that can't be assigned stays pending and claimable.
+  if (next === "ready") {
+    await resolveBidsForOrder(service, id);
+  }
+
   return NextResponse.json({ ok: true, status: next });
 }

@@ -50,7 +50,34 @@ checkout are disabled until Supabase + Stripe are connected.
 ## 4. Pricing (env only — no code changes)
 
 - `MARKUP_PERCENT=11` — platform markup on the items subtotal.
-- `DELIVERY_FEE_CENTS=499` — delivery fee per delivery leg ($4.99).
+- `DELIVERY_FEE_CENTS=1000` — minimum delivery fee per delivery leg
+  ($10.00 floor). The customer offers the fee for each leg at
+  checkout and can raise it for faster service.
+- `DELIVERY_FEE_PLATFORM_PERCENT` — the platform's share of the
+  agreed delivery amount. Server only; when unset, the default
+  applies. Customers and couriers see dollar amounts only.
+
+### Courier bidding (how the delivery fee works)
+
+1. At checkout the customer offers the delivery fee for each leg
+   (never below the floor). They are charged the offered fee.
+2. On the courier dashboard, open legs are listed highest offer
+   first. A courier can **Accept** a leg at the offered fee
+   (instant) or **Bid lower** — a binding bid below the offered
+   fee and never below the floor. A bid has to undercut the lowest
+   open bid to compete.
+3. The lowest open bid wins when the partner marks the order ready
+   (or immediately, if the order is already ready). If a courier
+   accepts at the offered fee first, the leg is gone.
+4. When a lower bid wins, the difference between the offered and
+   agreed fee is refunded to the customer with a Stripe partial
+   refund (idempotent per leg; failures are recorded on the leg).
+5. The courier's payout is their share of the leg's total on the
+   delivery — the agreed amount plus any tip (see lib/payouts.ts;
+   tipping isn't built yet, so the tip is 0 for now).
+   The migration is `app/supabase/migrations/002_courier_bidding.sql`
+   — run it in the SQL Editor once the Supabase project exists
+   (schema.sql already includes the same columns/tables).
 
 ## 5. Deploy to Vercel
 
@@ -65,12 +92,15 @@ checkout are disabled until Supabase + Stripe are connected.
 1. Sign up as a customer, a partner, and a courier (three accounts).
 2. Partner: list a place + menu, finish Connect onboarding.
 3. Courier: switch role to courier, finish Connect onboarding.
-4. Customer: add items from two places to the cart — check the cart
-   shows two delivery legs with two $4.99 fees — pay with test card
-   `4242 4242 4242 4242`.
-5. Partner: accept → preparing → ready. Courier: claim a leg →
-   picked up → delivered. Check payouts owed appear on both
-   dashboards (partner: menu-price subtotal; courier: delivery fee).
+4. Customer: add items from two places to the cart — set a higher
+   delivery fee on one leg, check the cart totals match, then pay
+   with test card `4242 4242 4242 4242`.
+5. Partner: accept → preparing → ready. Courier: claim a leg at the
+   offered fee (or bid lower on another — the lowest bid wins when
+   the order is ready, and the customer is refunded the
+   difference) → picked up → delivered. Check payouts owed appear
+   on both dashboards (partner: menu-price subtotal; courier: their
+   share of the agreed delivery amount).
 6. Release a payout from the dashboard and confirm the transfer in
    the Stripe test dashboard.
 

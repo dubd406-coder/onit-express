@@ -2,27 +2,45 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { DELIVERY_FEE_CENTS, formatPrice } from "@/lib/stripe";
 import type { LegStatus } from "@/lib/types";
 
 /**
- * Courier leg actions: claim an available leg, mark picked up,
- * mark delivered. Claiming POSTs to /api/legs/[id]/claim;
- * status changes POST to /api/legs/[id]/status.
+ * Courier leg actions: claim an available leg at the offered fee,
+ * bid lower to win it, mark picked up, mark delivered.
+ *
+ * Claiming POSTs to /api/legs/[id]/claim; bidding POSTs to
+ * /api/legs/[id]/bid with { bid_cents }; status changes POST to
+ * /api/legs/[id]/status. Earnings are always shown in dollars —
+ * the split lives server-side, never in this UI.
  */
 export default function CourierLegActions({
   legId,
   status,
+  offeredFeeCents,
+  earningsCents,
+  lowestBidCents,
 }: {
   legId: string;
   status: LegStatus;
+  /** The customer's offered fee for this leg, in cents. */
+  offeredFeeCents?: number;
+  /** What the courier earns by claiming at the offered fee. */
+  earningsCents?: number;
+  /** The lowest open bid on this leg, in cents (null if none). */
+  lowestBidCents?: number | null;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [showBid, setShowBid] = useState(false);
+  const [bidDollars, setBidDollars] = useState("");
 
   async function call(url: string, body: unknown, key: string) {
     setBusy(key);
     setError(null);
+    setNotice(null);
     try {
       const res = await fetch(url, {
         method: "POST",
@@ -34,6 +52,17 @@ export default function CourierLegActions({
         setError(data.error ?? "Couldn't update the delivery.");
         return;
       }
+      if (data.won) {
+        setNotice(
+          `You won it for ${formatPrice(data.agreed_fee_cents)} — you'll earn ${formatPrice(data.courier_earnings_cents)}.`
+        );
+      } else if (typeof data.courier_earnings_cents === "number") {
+        setNotice(
+          `Bid placed at ${formatPrice(data.bid_cents)} — you'd earn ${formatPrice(data.courier_earnings_cents)} if it wins.`
+        );
+      }
+      setShowBid(false);
+      setBidDollars("");
       router.refresh();
     } catch {
       setError("Couldn't update the delivery. Try again.");
@@ -42,18 +71,40 @@ export default function CourierLegActions({
     }
   }
 
+  const minBid = DELIVERY_FEE_CENTS / 100;
+  const maxBid =
+    offeredFeeCents !== undefined
+      ? (offeredFeeCents - 1) / 100
+      : undefined;
+
   return (
     <div>
       <div className="row-actions">
         {status === "pending" && (
-          <button
-            className="btn small"
-            type="button"
-            disabled={busy !== null}
-            onClick={() => call(`/api/legs/${legId}/claim`, {}, "claim")}
-          >
-            {busy === "claim" ? "…" : "Claim this delivery"}
-          </button>
+          <>
+            <button
+              className="btn small"
+              type="button"
+              disabled={busy !== null}
+              onClick={() => call(`/api/legs/${legId}/claim`, {}, "claim")}
+            >
+              {busy === "claim"
+                ? "…"
+                : earningsCents !== undefined
+                  ? `Accept — earn ${formatPrice(earningsCents)}`
+                  : "Claim this delivery"}
+            </button>
+            {offeredFeeCents !== undefined && offeredFeeCents > DELIVERY_FEE_CENTS && (
+              <button
+                className="btn ghost small"
+                type="button"
+                disabled={busy !== null}
+                onClick={() => setShowBid((v) => !v)}
+              >
+                Bid lower
+              </button>
+            )}
+          </>
         )}
         {status === "assigned" && (
           <button
@@ -80,6 +131,48 @@ export default function CourierLegActions({
           </button>
         )}
       </div>
+      {status === "pending" && showBid && (
+        <div style={{ marginTop: 8 }}>
+          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13 }}>
+            Your bid: $
+            <input
+              type="number"
+              min={minBid}
+              max={maxBid}
+              step={0.5}
+              value={bidDollars}
+              onChange={(e) => setBidDollars(e.target.value)}
+              style={{ width: 80 }}
+              aria-label="Your bid for this delivery"
+            />
+            <button
+              className="btn small"
+              type="button"
+              disabled={busy !== null || !bidDollars}
+              onClick={() =>
+                call(
+                  `/api/legs/${legId}/bid`,
+                  { bid_cents: Math.round(Number(bidDollars) * 100) },
+                  "bid"
+                )
+              }
+            >
+              {busy === "bid" ? "…" : "Place bid"}
+            </button>
+          </label>
+          <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+            Minimum {formatPrice(DELIVERY_FEE_CENTS)}, below the{" "}
+            {offeredFeeCents !== undefined
+              ? formatPrice(offeredFeeCents)
+              : ""}{" "}
+            offered. Lowest bid wins when the order is ready.
+            {lowestBidCents !== null && lowestBidCents !== undefined && (
+              <> Lowest bid so far: {formatPrice(lowestBidCents)}.</>
+            )}
+          </p>
+        </div>
+      )}
+      {notice && <p className="form-ok">{notice}</p>}
       {error && <p className="form-error">{error}</p>}
     </div>
   );

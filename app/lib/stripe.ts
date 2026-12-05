@@ -14,7 +14,15 @@ import Stripe from "stripe";
  *   STRIPE_WEBHOOK_SECRET    Signing secret for /api/stripe/webhook.
  *   MARKUP_PERCENT           Platform markup, percent of the items
  *                            subtotal. ONE configurable value.
- *   DELIVERY_FEE_CENTS       Delivery fee per delivery leg, in cents.
+ *   DELIVERY_FEE_CENTS       Minimum delivery fee per leg, in cents.
+ *                            The customer offers the fee for each leg
+ *                            (never below this floor) — see lib/pricing.
+ *   DELIVERY_FEE_PLATFORM_PERCENT
+ *                            The platform's share of the agreed
+ *                            delivery amount, in percent. The courier
+ *                            keeps the rest. Server only, never shown
+ *                            in the UI (customers and couriers see
+ *                            dollar amounts only).
  */
 
 export function isStripeConfigured(): boolean {
@@ -50,15 +58,68 @@ export function getMarkupPercent(): number {
 }
 
 /**
- * THE delivery fee per delivery leg, in cents.
- * One leg per place in the order; the courier gets the full fee.
- * Change DELIVERY_FEE_CENTS in .env.local to change it. Default: 499 ($4.99).
+ * THE minimum delivery fee per leg, in cents — the flat-rate floor.
+ * A customer offers the delivery fee for each leg at checkout and
+ * can raise it for faster service, but never below this. A courier
+ * can bid below the offered fee to win a leg, but never below this
+ * either. Change DELIVERY_FEE_CENTS in .env.local to change the
+ * floor. Default: 1000 ($10.00).
+ *
+ * This is a dollar amount, not a share — it is shown to customers
+ * and couriers as a price, which is fine. The platform's share of
+ * the delivery amount (a percentage) never appears in the UI.
  */
 export const DELIVERY_FEE_CENTS: number = (() => {
   const raw = Number(process.env.DELIVERY_FEE_CENTS);
   if (Number.isFinite(raw) && raw >= 0) return Math.round(raw);
-  return 499;
+  return 1000;
 })();
+
+/**
+ * The platform's share of the courier's TOTAL on a delivery, in
+ * percent — the agreed delivery fee PLUS any tip the customer left.
+ * Set DELIVERY_FEE_PLATFORM_PERCENT in .env.local (or Vercel env
+ * vars); when unset, the default applies. The share applies to the
+ * total whether or not there is a tip: with no tip it is simply the
+ * share of the agreed fee.
+ *
+ * Read lazily, and only on the server — like getMarkupPercent,
+ * this module is also imported by client components and
+ * process.env is not available in the browser.
+ */
+const DEFAULT_DELIVERY_FEE_PLATFORM_PERCENT = 10;
+
+export function getDeliveryFeePlatformPercent(): number {
+  const raw = Number(process.env.DELIVERY_FEE_PLATFORM_PERCENT);
+  if (Number.isFinite(raw) && raw >= 0 && raw <= 100) return raw;
+  return DEFAULT_DELIVERY_FEE_PLATFORM_PERCENT;
+}
+
+/**
+ * The platform's share of a courier's total on a delivery, in
+ * cents — the agreed delivery fee plus any tip. The courier keeps
+ * the rest (see courierDeliveryEarningsCents) — the two always add
+ * up to the total exactly.
+ */
+export function platformDeliveryFeeCents(
+  agreedCents: number,
+  tipCents: number = 0
+): number {
+  const total = agreedCents + tipCents;
+  return Math.round((total * getDeliveryFeePlatformPercent()) / 100);
+}
+
+/**
+ * What the courier earns from a delivery, in cents — their share
+ * of the agreed fee plus any tip (the total minus the platform's
+ * share — the two always add up to the total exactly).
+ */
+export function courierDeliveryEarningsCents(
+  agreedCents: number,
+  tipCents: number = 0
+): number {
+  return agreedCents + tipCents - platformDeliveryFeeCents(agreedCents, tipCents);
+}
 
 /** Markup for an items subtotal, in integer cents (rounded). */
 export function markupCents(subtotalCents: number): number {

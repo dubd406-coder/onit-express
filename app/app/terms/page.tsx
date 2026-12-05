@@ -34,12 +34,15 @@ export default function TermsPage() {
             <h3>How pricing works</h3>
             <p>
               Every item costs the partner&apos;s menu price plus a
-              service fee. On top of that, there is a $4.99 delivery
-              fee for each delivery leg — one leg per place in your
-              order. The partner keeps the full menu price. The
-              courier keeps the full delivery fee. The total shown at checkout is
-              the total you pay — Montana has no sales tax, so no
-              sales tax is added.
+              service fee. On top of that, there is a delivery fee
+              for each delivery leg — one leg per place in your
+              order. You set the delivery fee for each leg at
+              checkout (from $10); a courier can take it at the
+              amount you offered or bid lower to win the delivery,
+              and if a lower bid wins, the difference comes back to
+              you. The partner keeps the full menu price. The total
+              shown at checkout is the total you pay — Montana has
+              no sales tax, so no sales tax is added.
             </p>
           </div>
 

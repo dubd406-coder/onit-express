@@ -7,6 +7,7 @@ import {
   isStripeConfigured,
   markupCents,
 } from "@/lib/stripe";
+import { clampOfferedFee } from "@/lib/pricing";
 import {
   getCurrentUser,
   getServiceSupabase,
@@ -18,13 +19,18 @@ export const dynamic = "force-dynamic";
 
 /**
  * POST /api/stripe/checkout — start a card payment for a cart.
- * Body: { items: [{ menu_item_id, quantity }], delivery_address }.
+ * Body: { items: [{ menu_item_id, quantity }],
+ *         delivery_fees?: { partner_id: cents }, delivery_address }.
  *
  * The cart is re-priced on the server from the live menu (never
  * trusted from the client):
  *   subtotal = menu prices
  *   markup   = MARKUP_PERCENT of subtotal (platform keeps)
- *   delivery = DELIVERY_FEE_CENTS per place in the order (one leg)
+ *   delivery = the customer's offered fee per place in the order
+ *              (one leg), clamped into range server-side — never
+ *              below the flat-rate floor. The customer is charged
+ *              the offered fee; if a courier later wins the leg for
+ *              less, the difference is refunded (see lib/bidding.ts).
  * The order + order_items + delivery_legs rows are created first
  * (status "pending"), then a Stripe Checkout Session with transparent
  * line items: each menu item at menu price, one markup line, and
@@ -59,6 +65,7 @@ export async function POST(request: Request) {
 
   let body: {
     items?: { menu_item_id: string; quantity: number }[];
+    delivery_fees?: Record<string, unknown>;
     delivery_address?: Record<string, unknown>;
   };
   try {
@@ -136,7 +143,25 @@ export async function POST(request: Request) {
   const legList = [...legs.entries()];
   const subtotalCents = legList.reduce((sum, [, leg]) => sum + leg.subtotal, 0);
   const markup = markupCents(subtotalCents);
-  const deliveryFeesCents = legList.length * DELIVERY_FEE_CENTS;
+  // The customer's offered fee per leg, clamped into range
+  // server-side — never below the flat-rate floor. An offer the
+  // client sends below the floor is raised to the floor, not trusted.
+  const offeredFees = new Map<string, number>();
+  for (const [partnerId] of legList) {
+    const raw = body.delivery_fees?.[partnerId];
+    offeredFees.set(
+      partnerId,
+      clampOfferedFee(
+        typeof raw === "number" && Number.isFinite(raw)
+          ? raw
+          : DELIVERY_FEE_CENTS
+      )
+    );
+  }
+  const deliveryFeesCents = legList.reduce(
+    (sum, [partnerId]) => sum + (offeredFees.get(partnerId) ?? DELIVERY_FEE_CENTS),
+    0
+  );
   const totalCents = subtotalCents + markup + deliveryFeesCents;
 
   // Pending order first, so the webhook can match the payment to it.
@@ -195,7 +220,8 @@ export async function POST(request: Request) {
       order_id: orderId,
       partner_id: partnerId,
       status: "pending",
-      fee_cents: DELIVERY_FEE_CENTS,
+      fee_cents: offeredFees.get(partnerId) ?? DELIVERY_FEE_CENTS,
+      offered_fee_cents: offeredFees.get(partnerId) ?? DELIVERY_FEE_CENTS,
     }))
   );
   if (legsError) {
@@ -233,14 +259,14 @@ export async function POST(request: Request) {
       quantity: 1,
     });
   }
-  for (const [, leg] of legList) {
+  for (const [partnerId, leg] of legList) {
     lineItems.push({
       price_data: {
         currency: "usd",
         product_data: {
           name: `Delivery fee — ${leg.partnerName}`,
         },
-        unit_amount: DELIVERY_FEE_CENTS,
+        unit_amount: offeredFees.get(partnerId) ?? DELIVERY_FEE_CENTS,
       },
       quantity: 1,
     });

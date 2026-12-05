@@ -13,7 +13,9 @@ export const dynamic = "force-dynamic";
  * ("placed" or later) can be claimed, and only by a user whose
  * role is courier. The claim is atomic: the update only succeeds
  * while the leg is still "pending", so two couriers can't claim
- * the same leg.
+ * the same leg. Claiming at the offered fee beats every open bid
+ * on the leg — the agreed amount is the offered fee, and the
+ * open bids are marked lost.
  */
 export async function POST(
   request: Request,
@@ -52,7 +54,7 @@ export async function POST(
 
   const { data: leg } = await service
     .from("delivery_legs")
-    .select("id, status, order_id, orders(status)")
+    .select("id, status, order_id, fee_cents, offered_fee_cents, orders(status)")
     .eq("id", id)
     .single();
   if (!leg) {
@@ -65,6 +67,8 @@ export async function POST(
     id: string;
     status: string;
     order_id: string;
+    fee_cents: number;
+    offered_fee_cents: number | null;
     orders: { status: string } | null;
   };
   if (legRow.status !== "pending") {
@@ -87,9 +91,14 @@ export async function POST(
   }
 
   // Atomic claim: only succeeds while the leg is still pending.
+  const agreedCents = legRow.offered_fee_cents ?? legRow.fee_cents;
   const { data: claimed, error } = await service
     .from("delivery_legs")
-    .update({ courier_id: user.id, status: "assigned" })
+    .update({
+      courier_id: user.id,
+      status: "assigned",
+      agreed_fee_cents: agreedCents,
+    })
     .eq("id", id)
     .eq("status", "pending")
     .select("id")
@@ -100,5 +109,11 @@ export async function POST(
       { status: 409 }
     );
   }
-  return NextResponse.json({ ok: true, leg_id: id });
+  // Claiming at the offered fee beats every open bid on the leg.
+  await service
+    .from("leg_bids")
+    .update({ status: "lost" })
+    .eq("leg_id", id)
+    .eq("status", "open");
+  return NextResponse.json({ ok: true, leg_id: id, agreed_fee_cents: agreedCents });
 }

@@ -8,11 +8,15 @@ order, and a local courier delivers.
 
 ## The deal
 
-- Customer pays: **menu price + service fee + $4.99 delivery fee per
-  place** in the order.
+- Customer pays: **menu price + service fee + the delivery fee they
+  offer per place** in the order (from $10 per leg — offering more
+  gets a courier faster).
 - The **partner keeps the full menu price**.
-- The **courier keeps the full delivery fee**.
-- The **platform keeps the service fee** — that's all.
+- The **courier earns their share of the agreed delivery amount** —
+  they can take a leg at the offered fee or bid lower to win it.
+  If a lower bid wins, the customer is refunded the difference.
+- The **platform keeps the service fee plus its share of the agreed
+  delivery amount** — that's all.
 - An order with items from several places splits into one delivery leg
   per place, each with its own delivery fee. (A multi-stop option — one
   courier, several places — is planned for later; the data model already

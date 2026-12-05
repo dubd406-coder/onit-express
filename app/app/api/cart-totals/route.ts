@@ -13,10 +13,18 @@ export const dynamic = "force-dynamic";
  * here and gets back dollar amounts only. (Computing totals in the
  * browser threw on every page load, because process.env is not
  * available client-side.)
+ *
+ * Body: { lines, offered_fees?: { partner_id: cents } } — the
+ * customer's offered delivery fee per leg. Every fee is clamped
+ * into range server-side (never below the flat-rate floor), and
+ * checkout re-validates them the same way.
  */
 export async function POST(req: Request) {
   try {
-    const body = (await req.json()) as { lines?: unknown };
+    const body = (await req.json()) as {
+      lines?: unknown;
+      offered_fees?: unknown;
+    };
     const raw = Array.isArray(body.lines) ? body.lines : [];
     const lines = raw.filter((l): l is CartLine => {
       if (!l || typeof l !== "object") return false;
@@ -29,7 +37,17 @@ export async function POST(req: Request) {
         Number.isFinite(c.quantity)
       );
     });
-    const totals: OrderTotals = priceOrder(lines);
+    const offeredFees: Record<string, number> = {};
+    if (body.offered_fees && typeof body.offered_fees === "object") {
+      for (const [key, value] of Object.entries(
+        body.offered_fees as Record<string, unknown>
+      )) {
+        if (typeof value === "number" && Number.isFinite(value)) {
+          offeredFees[key] = value;
+        }
+      }
+    }
+    const totals: OrderTotals = priceOrder(lines, offeredFees);
     return NextResponse.json({ totals });
   } catch {
     // priceOrder throws when the markup isn't configured server-side.
