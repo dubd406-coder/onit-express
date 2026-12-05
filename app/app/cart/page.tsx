@@ -13,7 +13,7 @@ import { isSupabaseConfigured } from "@/lib/supabase-client";
  * its own delivery fee — the split is shown here before you pay.
  */
 export default function CartPage() {
-  const { lines, totals, setQuantity, removeLine, clear } = useCart();
+  const { lines, totals, totalsReady, setQuantity, removeLine, clear } = useCart();
   const router = useRouter();
   const [address, setAddress] = useState({
     name: "",
@@ -146,6 +146,9 @@ export default function CartPage() {
 
           <div className="card">
             <h3>Order summary</h3>
+            {!totalsReady ? (
+              <p className="muted">Calculating your total…</p>
+            ) : (
             <div className="totals">
               <div className="row">
                 <span>Items subtotal (menu prices)</span>
@@ -168,6 +171,7 @@ export default function CartPage() {
                 <span>{formatPrice(totals.total_cents)}</span>
               </div>
             </div>
+            )}
             <p className="muted" style={{ fontSize: 12 }}>
               Each place gets its
               full menu price; each courier gets the full delivery fee.
@@ -224,6 +228,7 @@ export default function CartPage() {
               onClick={checkout}
               disabled={
                 busy ||
+                !totalsReady ||
                 !address.name.trim() ||
                 !address.line1.trim() ||
                 !address.postal_code.trim()
@@ -231,7 +236,9 @@ export default function CartPage() {
             >
               {busy
                 ? "Starting checkout…"
-                : `Pay ${formatPrice(totals.total_cents)} with card`}
+                : !totalsReady
+                  ? "Calculating total…"
+                  : `Pay ${formatPrice(totals.total_cents)} with card`}
             </button>
             {!configured && (
               <p className="form-error" style={{ marginTop: 12 }}>
