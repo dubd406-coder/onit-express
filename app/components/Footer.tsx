@@ -7,7 +7,7 @@ export default function Footer() {
       <div className="wrap foot">
         <div>
           <Link className="brand" href="/">
-            OnIt<span>Express</span>
+            OnIt<span>Express</span><span className="tm">™</span>
           </Link>
           <p>Anything local, delivered.</p>
         </div>
