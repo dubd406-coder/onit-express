@@ -36,14 +36,18 @@ export function getStripe(): Stripe | null {
  * THE platform markup, in percent of the items subtotal (menu prices).
  * Set MARKUP_PERCENT in .env.local (or Vercel env vars).
  * There is no default in the code — the value must be configured.
+ *
+ * Read lazily, and only on the server: this module is also imported by
+ * client components (for formatPrice), and process.env is not available
+ * in the browser — reading it at module scope threw on every page load.
  */
-export const MARKUP_PERCENT: number = (() => {
+export function getMarkupPercent(): number {
   const raw = Number(process.env.MARKUP_PERCENT);
   if (Number.isFinite(raw) && raw >= 0 && raw <= 100) return raw;
   throw new Error(
     "MARKUP_PERCENT is not set. Set it in .env.local or in the Vercel env vars.",
   );
-})();
+}
 
 /**
  * THE delivery fee per delivery leg, in cents.
@@ -58,7 +62,7 @@ export const DELIVERY_FEE_CENTS: number = (() => {
 
 /** Markup for an items subtotal, in integer cents (rounded). */
 export function markupCents(subtotalCents: number): number {
-  return Math.round((subtotalCents * MARKUP_PERCENT) / 100);
+  return Math.round((subtotalCents * getMarkupPercent()) / 100);
 }
 
 /** Format integer cents as $X.XX. */
