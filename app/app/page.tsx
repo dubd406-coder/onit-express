@@ -97,6 +97,16 @@ export default async function Home() {
         </div>
       </section>
 
+      <div className="marquee" aria-hidden>
+        <div className="marquee-track">
+          {[...PARTNER_CATEGORIES, ...PARTNER_CATEGORIES].map((cat, i) => (
+            <img key={`${cat.slug}-${i}`} src={cat.image} alt="" />
+          ))}
+          <img src="/images/hero-bg.jpg" alt="" />
+          <img src="/images/hero-bg.jpg" alt="" />
+        </div>
+      </div>
+
       <section className="section white" id="categories">
         <div className="wrap">
           <div className="intro">
@@ -112,8 +122,8 @@ export default async function Home() {
               >
                 <div className="feature-art" aria-hidden>
                   <img src={cat.image} alt="" />
+                  <span className="feature-name">{cat.name}</span>
                 </div>
-                <h3>{cat.name}</h3>
                 <p>{cat.description}</p>
               </Link>
             ))}
